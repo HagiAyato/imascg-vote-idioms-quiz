@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="シンデレラガール総選挙2026の公約四字熟語からアイドルを当てるファン向けクイズサイトです。">
+  <meta name="description" content="シンデレラガール総選挙2026の公約四字熟語からアイドルを当てる、またはアイドルから公約四字熟語を当てるファン向けクイズサイトです。">
   <meta property="og:title" content="シンデレラガール総選挙2026 公約四字熟語アイドル当て">
   <meta property="og:description" content="シンデレラガール総選挙2026の公約四字熟語からアイドルを当てよう！">
   <meta property="og:type" content="website">
@@ -26,7 +26,7 @@
     <section class="app-shell mx-auto" aria-label="公約四字熟語アイドル当て">
       <header class="site-header text-center mb-4">
         <p class="site-kicker mb-1">シンデレラガール総選挙2026</p>
-        <h1 class="site-title mb-0">公約四字熟語アイドル当て</h1>
+        <h1 id="site-title" class="site-title mb-0">公約四字熟語アイドル当て</h1>
       </header>
 
       <div id="loading-view" class="view" aria-live="polite">
@@ -48,19 +48,41 @@
       <div id="start-view" class="view d-none">
         <div class="card app-card">
           <div class="card-body text-center p-4 p-md-5">
-            <p class="lead mb-3">公約四字熟語から、<br class="d-sm-none">誰の公約かを当てよう！</p>
-            <p class="text-secondary mb-4">全10問・4択</p>
-            <div class="d-grid gap-2 col-sm-9 col-md-7 mx-auto">
-              <button id="start-button" type="button" class="btn btn-primary btn-lg">クイズを始める</button>
-              <a
-                class="btn btn-outline-secondary"
-                href="https://idolmaster-official.jp/cinderellagirls/vote2026"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                シンデレラガール総選挙2026 公式サイト
-              </a>
+            <p class="lead mb-4">公約四字熟語を、<br class="d-sm-none">2つのモードで当てよう！</p>
+
+            <div class="row g-3 mb-4">
+              <div class="col-12">
+                <button
+                  id="idol-mode-button"
+                  type="button"
+                  class="mode-button btn btn-primary btn-lg w-100 text-start p-3 p-md-4"
+                >
+                  <span class="d-block fw-bold fs-5">公約四字熟語アイドル当て</span>
+                  <span class="d-block small mt-1 opacity-75">四字熟語からアイドルを当てる</span>
+                </button>
+              </div>
+              <div class="col-12">
+                <button
+                  id="idiom-mode-button"
+                  type="button"
+                  class="mode-button btn btn-outline-primary btn-lg w-100 text-start p-3 p-md-4"
+                >
+                  <span class="d-block fw-bold fs-5">アイドル公約四字熟語当て</span>
+                  <span class="d-block small mt-1 opacity-75">アイドルから公約四字熟語を当てる</span>
+                </button>
+              </div>
             </div>
+
+            <p class="text-secondary mb-4">各モード全10問・4択</p>
+
+            <a
+              class="btn btn-outline-secondary"
+              href="https://idolmaster-official.jp/cinderellagirls/vote2026"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              シンデレラガール総選挙2026 公式サイト
+            </a>
           </div>
         </div>
       </div>
@@ -74,8 +96,8 @@
             </div>
 
             <div class="question-panel text-center mb-4" aria-live="polite">
-              <p class="question-label mb-2">この公約四字熟語を掲げたアイドルは誰？</p>
-              <p id="idiom-text" class="idiom-text mb-0"></p>
+              <p id="question-label" class="question-label mb-2"></p>
+              <p id="quiz-target" class="idiom-text mb-0"></p>
             </div>
 
             <div id="choices" class="d-grid gap-3" role="group" aria-label="回答選択肢"></div>
@@ -93,7 +115,7 @@
         <div class="card app-card">
           <div class="card-body p-4 p-md-5">
             <div class="text-center mb-4">
-              <p class="site-kicker mb-1">QUIZ RESULT</p>
+              <p id="result-kicker" class="site-kicker mb-1">QUIZ RESULT</p>
               <h2 class="h3 mb-3">クイズ終了！</h2>
               <p id="result-score" class="result-score mb-2"></p>
               <p id="result-rate" class="result-rate mb-0"></p>
@@ -125,6 +147,7 @@
                 </div>
               </div>
             </div>
+
             <div class="text-center">
               <a
                 href="https://idolmaster-official.jp/cinderellagirls/vote2026"

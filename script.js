@@ -1,7 +1,7 @@
 "use strict";
 
 /**
- * クイズ1回あたりの出題数。
+ * 1回のクイズで出題する問題数。
  *
  * @constant
  * @type {number}
@@ -25,18 +25,62 @@ const CHOICE_COUNT = 4;
 const DATA_URL = "idioms.csv";
 
 /**
+ * クイズモード。
+ *
+ * @typedef {"idiom-to-idol"|"idol-to-idiom"} QuizMode
+ */
+
+/**
+ * CSVから読み込むクイズデータ。
+ *
  * @typedef {Object} QuizData
  * @property {string} idol - アイドル名
  * @property {string} idiom - 公約四字熟語
  */
 
 /**
+ * 1問分の回答結果。
+ *
  * @typedef {Object} QuestionResult
- * @property {string} idiom - 出題された四字熟語
- * @property {string} correctIdol - 正解のアイドル
- * @property {string} userAnswer - ユーザーが選択したアイドル
+ * @property {string} idol - 出題されたアイドル
+ * @property {string} idiom - そのアイドルの公約四字熟語
+ * @property {string} correctAnswer - 正解
+ * @property {string} userAnswer - ユーザーの回答
  * @property {boolean} isCorrect - 正解だったか
  */
+
+/**
+ * クイズモードごとの設定。
+ *
+ * @typedef {Object} ModeConfig
+ * @property {string} title - モードタイトル
+ * @property {string} questionLabel - 問題文
+ * @property {"idol"|"idiom"} targetField - 問題として表示するフィールド
+ * @property {"idol"|"idiom"} choiceField - 選択肢にするフィールド
+ * @property {string} shareTitle - シェア文に使用するモード名
+ */
+
+/**
+ * クイズモードごとの表示・出題設定。
+ *
+ * @type {Record<QuizMode, ModeConfig>}
+ */
+const MODE_CONFIG = {
+  "idiom-to-idol": {
+    title: "公約四字熟語アイドル当て",
+    questionLabel: "この公約四字熟語を掲げたアイドルは誰？",
+    targetField: "idiom",
+    choiceField: "idol",
+    shareTitle: "公約四字熟語アイドル当て"
+  },
+  "idol-to-idiom": {
+    title: "アイドル公約四字熟語当て",
+    questionLabel: "このアイドルの公約四字熟語は？",
+    targetField: "idol",
+    choiceField: "idiom",
+    shareTitle: "アイドル公約四字熟語当て"
+  }
+};
 
 /**
  * CSVから読み込んだ全クイズデータ。
@@ -46,13 +90,20 @@ const DATA_URL = "idioms.csv";
 let quizData = [];
 
 /**
- * 今回のプレイで出題する10問。
+ * 現在のプレイで使用する10問。
  *
  * クイズ開始時に確定し、プレイ中は変更しない。
  *
  * @type {QuizData[]}
  */
 let quizQuestions = [];
+
+/**
+ * 現在のクイズモード。
+ *
+ * @type {QuizMode|null}
+ */
+let currentMode = null;
 
 /**
  * 現在の問題インデックス。
@@ -90,19 +141,23 @@ const elements = {
   quizView: document.getElementById("quiz-view"),
   resultView: document.getElementById("result-view"),
 
-  startButton: document.getElementById("start-button"),
+  siteTitle: document.getElementById("site-title"),
+  idolModeButton: document.getElementById("idol-mode-button"),
+  idiomModeButton: document.getElementById("idiom-mode-button"),
+
   questionProgress: document.getElementById("question-progress"),
   scoreDisplay: document.getElementById("score-display"),
-  idiomText: document.getElementById("idiom-text"),
+  questionLabel: document.getElementById("question-label"),
+  quizTarget: document.getElementById("quiz-target"),
   choices: document.getElementById("choices"),
   answerFeedback: document.getElementById("answer-feedback"),
   nextButton: document.getElementById("next-button"),
 
+  resultKicker: document.getElementById("result-kicker"),
   resultScore: document.getElementById("result-score"),
   resultRate: document.getElementById("result-rate"),
   shareXButton: document.getElementById("share-x-button"),
   retryButton: document.getElementById("retry-button"),
-
   reviewList: document.getElementById("review-list")
 };
 
@@ -138,7 +193,7 @@ function shuffle(array) {
  *
  * @param {string} line - CSVの1行
  * @returns {string[]} パースされたカラム
- * @throws {Error} CSVの引用符が閉じられていない場合
+ * @throws {Error} 引用符が正しく閉じられていない場合
  */
 function parseCsvLine(line) {
   const values = [];
@@ -180,8 +235,7 @@ function parseCsvLine(line) {
 /**
  * CSVテキストをクイズデータへ変換する。
  *
- * 不正な行は読み飛ばす。
- * 完全重複データも除外する。
+ * 不正な行は読み飛ばし、完全重複データは除外する。
  *
  * @param {string} text - CSVテキスト
  * @returns {QuizData[]} 正常なクイズデータ
@@ -193,19 +247,18 @@ function parseCsv(text) {
     .replace(/\r\n/g, "\n")
     .replace(/\r/g, "\n");
 
-  const lines = normalizedText.split("\n");
-  const nonEmptyLines = lines.filter((line) => line.trim() !== "");
+  const lines = normalizedText
+    .split("\n")
+    .filter((line) => line.trim() !== "");
 
-  if (nonEmptyLines.length === 0) {
+  if (lines.length === 0) {
     throw new Error("CSVが空です。");
   }
 
   let header;
 
   try {
-    header = parseCsvLine(nonEmptyLines[0]).map((value) =>
-      value.toLowerCase()
-    );
+    header = parseCsvLine(lines[0]).map((value) => value.toLowerCase());
   } catch (error) {
     throw new Error("CSVヘッダーを読み込めませんでした。");
   }
@@ -214,14 +267,12 @@ function parseCsv(text) {
   const idiomIndex = header.indexOf("idiom");
 
   if (idolIndex === -1 || idiomIndex === -1) {
-    throw new Error(
-      "CSVに必要なヘッダー（idol, idiom）がありません。"
-    );
+    throw new Error("CSVに必要なヘッダー（idol, idiom）がありません。");
   }
 
   const rows = [];
 
-  for (const line of nonEmptyLines.slice(1)) {
+  for (const line of lines.slice(1)) {
     let columns;
 
     try {
@@ -231,9 +282,9 @@ function parseCsv(text) {
       continue;
     }
 
-    const maxIndex = Math.max(idolIndex, idiomIndex);
+    const requiredIndex = Math.max(idolIndex, idiomIndex);
 
-    if (columns.length <= maxIndex) {
+    if (columns.length <= requiredIndex) {
       console.warn("列数不足のためCSV行を読み飛ばしました:", line);
       continue;
     }
@@ -246,30 +297,25 @@ function parseCsv(text) {
       continue;
     }
 
-    rows.push({
-      idol,
-      idiom
-    });
+    rows.push({ idol, idiom });
   }
 
   const uniqueRows = [];
-  const seen = new Set();
+  const seenRows = new Set();
 
   for (const row of rows) {
     const key = `${row.idol}\u0000${row.idiom}`;
 
-    if (seen.has(key)) {
+    if (seenRows.has(key)) {
       console.warn("完全重複したCSVデータを除外しました:", row);
       continue;
     }
 
-    seen.add(key);
+    seenRows.add(key);
     uniqueRows.push(row);
   }
 
-  const uniqueIdols = new Set(
-    uniqueRows.map((row) => row.idol)
-  );
+  const uniqueIdols = new Set(uniqueRows.map((row) => row.idol));
 
   if (uniqueIdols.size < QUIZ_COUNT) {
     throw new Error(
@@ -305,7 +351,7 @@ function showView(viewName) {
 /**
  * エラー画面を表示する。
  *
- * @param {string} message - 表示するエラーメッセージ
+ * @param {string} message - 表示するメッセージ
  * @returns {void}
  */
 function showError(message) {
@@ -314,7 +360,7 @@ function showError(message) {
 }
 
 /**
- * CSVファイルを読み込み、クイズデータを初期化する。
+ * CSVを読み込んでクイズデータを初期化する。
  *
  * @returns {Promise<void>}
  */
@@ -328,10 +374,7 @@ async function loadQuizData() {
       throw new Error(`HTTP ${response.status}`);
     }
 
-    const csvText = await response.text();
-
-    quizData = parseCsv(csvText);
-
+    quizData = parseCsv(await response.text());
     showView("start");
   } catch (error) {
     console.error(error);
@@ -340,50 +383,6 @@ async function loadQuizData() {
       "クイズデータを読み込めませんでした。ページを再読み込みしてください。"
     );
   }
-}
-
-/**
- * クイズ開始時に出題する問題を10問確定する。
- *
- * @returns {QuizData[]} 今回のプレイで使用する問題
- */
-function selectQuizQuestions() {
-  return shuffle(quizData).slice(0, QUIZ_COUNT);
-}
-
-/**
- * 指定した問題の4択を作成する。
- *
- * 正解1件＋不正解3件を完全ランダムに選択する。
- *
- * @param {QuizData} question - 現在の問題
- * @returns {string[]} 4つのアイドル名
- * @throws {Error} 4択生成に必要なデータが不足している場合
- */
-function buildChoices(question) {
-  const otherIdols = [
-    ...new Set(
-      quizData
-        .map((row) => row.idol)
-        .filter((idol) => idol !== question.idol)
-    )
-  ];
-
-  if (otherIdols.length < CHOICE_COUNT - 1) {
-    throw new Error(
-      "4択を作成するためのアイドルデータが不足しています。"
-    );
-  }
-
-  const wrongChoices = shuffle(otherIdols).slice(
-    0,
-    CHOICE_COUNT - 1
-  );
-
-  return shuffle([
-    question.idol,
-    ...wrongChoices
-  ]);
 }
 
 /**
@@ -399,29 +398,80 @@ function resetQuizState() {
 }
 
 /**
- * クイズを開始する。
+ * 現在のモード設定を取得する。
  *
- * 開始時に10問を確定し、その後は確定した問題だけを使用する。
+ * @returns {ModeConfig} 現在のモード設定
+ * @throws {Error} モードが未選択の場合
+ */
+function getCurrentModeConfig() {
+  if (!currentMode || !MODE_CONFIG[currentMode]) {
+    throw new Error("クイズモードが選択されていません。");
+  }
+
+  return MODE_CONFIG[currentMode];
+}
+
+/**
+ * クイズ開始時に出題する10問を確定する。
  *
+ * @returns {QuizData[]} 今回のプレイで使用する問題
+ */
+function selectQuizQuestions() {
+  return shuffle(quizData).slice(0, QUIZ_COUNT);
+}
+
+/**
+ * 現在のモードに対応した4択を作成する。
+ *
+ * 「選択肢にするフィールド」を基準に完全ランダムで3件の不正解候補を選ぶ。
+ *
+ * @param {QuizData} question - 現在の問題
+ * @returns {string[]} 4つの選択肢
+ * @throws {Error} 4択生成に必要なデータが不足している場合
+ */
+function buildChoices(question) {
+  const config = getCurrentModeConfig();
+  const correctAnswer = question[config.choiceField];
+
+  const choicesPool = [
+    ...new Set(
+      quizData
+        .map((row) => row[config.choiceField])
+        .filter((value) => value !== correctAnswer)
+    )
+  ];
+
+  if (choicesPool.length < CHOICE_COUNT - 1) {
+    throw new Error("4択を作成するためのデータが不足しています。");
+  }
+
+  const wrongChoices = shuffle(choicesPool).slice(0, CHOICE_COUNT - 1);
+
+  return shuffle([correctAnswer, ...wrongChoices]);
+}
+
+/**
+ * 指定したモードでクイズを開始する。
+ *
+ * @param {QuizMode} mode - 開始するクイズモード
  * @returns {void}
  */
-function startQuiz() {
+function startQuiz(mode) {
   resetQuizState();
+  currentMode = mode;
 
   if (quizData.length < QUIZ_COUNT) {
-    showError(
-      "クイズデータが不足しているため、クイズを開始できません。"
-    );
+    showError("クイズデータが不足しているため、クイズを開始できません。");
     return;
   }
 
   try {
     quizQuestions = selectQuizQuestions();
+    updateSiteTitle();
     renderQuestion();
     showView("quiz");
   } catch (error) {
     console.error(error);
-
     showError(
       "クイズを開始できませんでした。クイズデータを確認してください。"
     );
@@ -429,11 +479,22 @@ function startQuiz() {
 }
 
 /**
- * 現在の問題を画面へ表示する。
+ * ヘッダーのモードタイトルを更新する。
+ *
+ * @returns {void}
+ */
+function updateSiteTitle() {
+  const config = getCurrentModeConfig();
+  elements.siteTitle.textContent = config.title;
+}
+
+/**
+ * 現在の問題を表示する。
  *
  * @returns {void}
  */
 function renderQuestion() {
+  const config = getCurrentModeConfig();
   const question = quizQuestions[currentQuestionIndex];
 
   if (!question) {
@@ -444,38 +505,30 @@ function renderQuestion() {
   elements.questionProgress.textContent =
     `第${currentQuestionIndex + 1}問 / ${QUIZ_COUNT}問`;
 
-  elements.scoreDisplay.textContent =
-    `正解数：${score}`;
-
-  elements.idiomText.textContent = question.idiom;
+  elements.scoreDisplay.textContent = `正解数：${score}`;
+  elements.questionLabel.textContent = config.questionLabel;
+  elements.quizTarget.textContent = question[config.targetField];
 
   elements.choices.replaceChildren();
-
-  elements.answerFeedback.className =
-    "mt-4 d-none";
-
+  elements.answerFeedback.className = "mt-4 d-none";
   elements.answerFeedback.replaceChildren();
-
   elements.nextButton.classList.add("d-none");
-
   elements.nextButton.textContent =
-    currentQuestionIndex === QUIZ_COUNT - 1
-      ? "結果を見る"
-      : "次の問題";
+    currentQuestionIndex === QUIZ_COUNT - 1 ? "結果を見る" : "次の問題";
 
   const choices = buildChoices(question);
   const fragment = document.createDocumentFragment();
 
-  choices.forEach((idol) => {
+  choices.forEach((choice) => {
     const button = document.createElement("button");
 
     button.type = "button";
-    button.className =
-      "btn btn-outline-primary btn-lg choice-button";
-    button.textContent = idol;
+    button.className = "btn btn-outline-primary btn-lg choice-button";
+    button.textContent = choice;
+    button.dataset.answer = choice;
 
     button.addEventListener("click", () => {
-      handleAnswer(button, idol);
+      handleAnswer(button, choice);
     });
 
     fragment.appendChild(button);
@@ -485,30 +538,27 @@ function renderQuestion() {
 }
 
 /**
- * ユーザーの回答を判定する。
- *
- * スコア、回答履歴、ボタン状態を更新する。
+ * ユーザーの回答を判定し、スコアと回答履歴を更新する。
  *
  * @param {HTMLButtonElement} selectedButton - 選択されたボタン
  * @param {string} userAnswer - ユーザーの回答
  * @returns {void}
  */
 function handleAnswer(selectedButton, userAnswer) {
+  const config = getCurrentModeConfig();
   const question = quizQuestions[currentQuestionIndex];
 
   if (!question) {
     return;
   }
 
-  const buttons = [
-    ...elements.choices.querySelectorAll("button")
-  ];
+  const buttons = [...elements.choices.querySelectorAll("button")];
+  const correctAnswer = question[config.choiceField];
+  const isCorrect = userAnswer === correctAnswer;
 
   buttons.forEach((button) => {
     button.disabled = true;
   });
-
-  const isCorrect = userAnswer === question.idol;
 
   if (isCorrect) {
     score += 1;
@@ -517,23 +567,20 @@ function handleAnswer(selectedButton, userAnswer) {
   updateChoiceStyles(
     buttons,
     selectedButton,
-    question.idol,
-    userAnswer,
+    correctAnswer,
     isCorrect
   );
 
   questionResults.push({
+    idol: question.idol,
     idiom: question.idiom,
-    correctIdol: question.idol,
+    correctAnswer,
     userAnswer,
     isCorrect
   });
 
-  elements.scoreDisplay.textContent =
-    `正解数：${score}`;
-
-  renderFeedback(question, isCorrect);
-
+  elements.scoreDisplay.textContent = `正解数：${score}`;
+  renderFeedback(correctAnswer, isCorrect);
   elements.nextButton.classList.remove("d-none");
 }
 
@@ -541,63 +588,54 @@ function handleAnswer(selectedButton, userAnswer) {
  * 回答後の選択肢スタイルを更新する。
  *
  * @param {HTMLButtonElement[]} buttons - 全選択肢
- * @param {HTMLButtonElement} selectedButton - ユーザーが選択したボタン
- * @param {string} correctIdol - 正解のアイドル
- * @param {string} userAnswer - ユーザーの回答
- * @param {boolean} isCorrect - 正解か
+ * @param {HTMLButtonElement} selectedButton - 選択したボタン
+ * @param {string} correctAnswer - 正解
+ * @param {boolean} isCorrect - 正解だったか
  * @returns {void}
  */
 function updateChoiceStyles(
   buttons,
   selectedButton,
-  correctIdol,
-  userAnswer,
+  correctAnswer,
   isCorrect
 ) {
   buttons.forEach((button) => {
-    const idol = button.textContent;
+    const answer = button.dataset.answer;
 
-    if (idol === correctIdol) {
+    if (answer === correctAnswer) {
       button.classList.remove("btn-outline-primary");
       button.classList.add("btn-success");
-      button.textContent = `✓ ${idol}`;
+      button.textContent = `✓ ${answer}`;
       return;
     }
 
     if (button === selectedButton && !isCorrect) {
       button.classList.remove("btn-outline-primary");
       button.classList.add("btn-danger");
-      button.textContent = `✕ ${userAnswer}`;
+      button.textContent = `✕ ${answer}`;
     }
   });
 }
 
 /**
- * 回答結果を表示する。
+ * 回答後のフィードバックを表示する。
  *
- * @param {QuizData} question - 現在の問題
- * @param {boolean} isCorrect - 正解か
+ * @param {string} correctAnswer - 正解
+ * @param {boolean} isCorrect - 正解だったか
  * @returns {void}
  */
-function renderFeedback(question, isCorrect) {
+function renderFeedback(correctAnswer, isCorrect) {
   elements.answerFeedback.className =
-    `mt-4 alert ${
-      isCorrect ? "alert-success" : "alert-danger"
-    }`;
+    `mt-4 alert ${isCorrect ? "alert-success" : "alert-danger"}`;
 
   const result = document.createElement("div");
   result.className = "fw-bold mb-1";
-  result.textContent = isCorrect
-    ? "✓ 正解！"
-    : "✕ 不正解！";
+  result.textContent = isCorrect ? "✓ 正解！" : "✕ 不正解！";
 
   const answer = document.createElement("div");
-  answer.textContent = `正解：${question.idol}`;
+  answer.textContent = `正解：${correctAnswer}`;
 
-  elements.answerFeedback.replaceChildren(
-    result,
-    answer
-  );
+  elements.answerFeedback.replaceChildren(result, answer);
 }
 
 /**
@@ -617,48 +655,39 @@ function goToNextQuestion() {
 }
 
 /**
- * クイズ終了後の結果を表示する。
- *
- * 正解数、正解率、XシェアURL、おさらいを設定する。
+ * 結果画面を表示する。
  *
  * @returns {void}
  */
 function showResult() {
-  const rate = Math.round(
-    (score / QUIZ_COUNT) * 100
-  );
+  const config = getCurrentModeConfig();
+  const rate = Math.round((score / QUIZ_COUNT) * 100);
 
-  elements.resultScore.textContent =
-    `${QUIZ_COUNT}問中 ${score}問正解！`;
-
-  elements.resultRate.textContent =
-    `正解率：${rate}%`;
+  elements.resultKicker.textContent = config.title;
+  elements.resultScore.textContent = `${QUIZ_COUNT}問中 ${score}問正解！`;
+  elements.resultRate.textContent = `正解率：${rate}%`;
 
   const shareText =
-    `公約四字熟語アイドル当てで、${QUIZ_COUNT}問中${score}問正解しました！\n${getSiteUrl()}\n#公約四字熟語アイドル当て
-`;
+    `${config.shareTitle}で、${QUIZ_COUNT}問中${score}問正解しました！\n` +
+    `${getSiteUrl()}\n` +
+    "#公約四字熟語アイドル当て";
 
   elements.shareXButton.href =
-    `https://x.com/intent/tweet?text=${encodeURIComponent(
-      shareText
-    )}`;
+    `https://x.com/intent/tweet?text=${encodeURIComponent(shareText)}`;
 
   renderReview();
-
   showView("result");
 }
 
 /**
- * 現在のページURLからクエリ・ハッシュを除いたサイトURLを取得する。
+ * 現在のサイトURLからクエリとハッシュを除いたURLを取得する。
  *
  * @returns {string} シェア用サイトURL
  */
 function getSiteUrl() {
   const url = new URL(window.location.href);
-
   url.search = "";
   url.hash = "";
-
   return url.toString();
 }
 
@@ -670,6 +699,8 @@ function getSiteUrl() {
  * @returns {void}
  */
 function renderReview() {
+  const config = getCurrentModeConfig();
+
   elements.reviewList.replaceChildren();
 
   questionResults.forEach((result, index) => {
@@ -679,37 +710,22 @@ function renderReview() {
     const heading = document.createElement("h4");
     heading.className = "h6 mb-2";
     heading.textContent =
-      `第${index + 1}問：${result.idiom}`;
+      `第${index + 1}問：${result[config.targetField]}`;
 
     const correct = document.createElement("p");
     correct.className = "mb-1 small";
-    correct.textContent =
-      `正解：${result.correctIdol}`;
+    correct.textContent = `正解：${result.correctAnswer}`;
 
     const user = document.createElement("p");
     user.className = "mb-1 small";
-    user.textContent =
-      `あなたの回答：${result.userAnswer}`;
+    user.textContent = `あなたの回答：${result.userAnswer}`;
 
     const resultText = document.createElement("p");
     resultText.className =
-      `mb-0 small fw-semibold ${
-        result.isCorrect
-          ? "text-success"
-          : "text-danger"
-      }`;
+      `mb-0 small fw-semibold ${result.isCorrect ? "text-success" : "text-danger"}`;
+    resultText.textContent = result.isCorrect ? "✓ 正解" : "✕ 不正解";
 
-    resultText.textContent = result.isCorrect
-      ? "✓ 正解"
-      : "✕ 不正解";
-
-    item.append(
-      heading,
-      correct,
-      user,
-      resultText
-    );
-
+    item.append(heading, correct, user, resultText);
     elements.reviewList.appendChild(item);
   });
 }
@@ -717,10 +733,15 @@ function renderReview() {
 /**
  * クイズを最初からやり直す。
  *
+ * タイトルに戻る(モード選択からはじめるため)
+ *
  * @returns {void}
  */
 function retryQuiz() {
-  startQuiz();
+  resetQuizState();
+  currentMode = null;
+  elements.siteTitle.textContent = "公約四字熟語アイドル当て";
+  showView("start");
 
   window.scrollTo({
     top: 0,
@@ -734,20 +755,18 @@ function retryQuiz() {
  * @returns {void}
  */
 function initializeEvents() {
-  elements.startButton.addEventListener(
+  elements.idolModeButton.addEventListener(
     "click",
-    startQuiz
+    () => startQuiz("idiom-to-idol")
   );
 
-  elements.nextButton.addEventListener(
+  elements.idiomModeButton.addEventListener(
     "click",
-    goToNextQuestion
+    () => startQuiz("idol-to-idiom")
   );
 
-  elements.retryButton.addEventListener(
-    "click",
-    retryQuiz
-  );
+  elements.nextButton.addEventListener("click", goToNextQuestion);
+  elements.retryButton.addEventListener("click", retryQuiz);
 }
 
 /**
