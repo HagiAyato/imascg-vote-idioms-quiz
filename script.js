@@ -67,18 +67,18 @@ const DATA_URL = "idioms.csv";
  */
 const MODE_CONFIG = {
   "idiom-to-idol": {
-    title: "公約四字熟語アイドル当て",
+    title: "デレマス公約四字熟語アイドル当て",
     questionLabel: "この公約四字熟語を掲げたアイドルは誰？",
     targetField: "idiom",
     choiceField: "idol",
-    shareTitle: "公約四字熟語アイドル当て"
+    shareTitle: "デレマス公約四字熟語アイドル当て"
   },
   "idol-to-idiom": {
-    title: "アイドル公約四字熟語当て",
+    title: "デレマスアイドル公約四字熟語当て",
     questionLabel: "このアイドルの公約四字熟語は？",
     targetField: "idol",
     choiceField: "idiom",
-    shareTitle: "アイドル公約四字熟語当て"
+    shareTitle: "デレマスアイドル公約四字熟語当て"
   }
 };
 
