@@ -129,6 +129,13 @@ let score = 0;
 let questionResults = [];
 
 /**
+ * 結果画面に表示する投稿文。
+ *
+ * @type {string}
+ */
+let resultPostText = "";
+
+/**
  * 画面要素。
  *
  * @type {Object<string, HTMLElement>}
@@ -157,6 +164,7 @@ const elements = {
   resultScore: document.getElementById("result-score"),
   resultRate: document.getElementById("result-rate"),
   shareXButton: document.getElementById("share-x-button"),
+  copyResultButton: document.getElementById("copy-result-button"),
   retryButton: document.getElementById("retry-button"),
   reviewList: document.getElementById("review-list")
 };
@@ -667,16 +675,89 @@ function showResult() {
   elements.resultScore.textContent = `${QUIZ_COUNT}問中 ${score}問正解！`;
   elements.resultRate.textContent = `正解率：${rate}%`;
 
-  const shareText =
-    `${config.shareTitle}で、${QUIZ_COUNT}問中${score}問正解しました！\n` +
-    `${getSiteUrl()}\n` +
-    "#公約四字熟語アイドル当て";
+  resultPostText = buildResultPostText(config);
 
   elements.shareXButton.href =
-    `https://x.com/intent/tweet?text=${encodeURIComponent(shareText)}`;
+    `https://x.com/intent/tweet?text=${encodeURIComponent(resultPostText)}`;
 
   renderReview();
   showView("result");
+}
+
+/**
+ * 結果投稿文を生成する。
+ *
+ * @param {ModeConfig} config - 現在のモード設定
+ * @returns {string} 投稿文
+ */
+function buildResultPostText(config) {
+  return (
+    `${config.shareTitle}で、${QUIZ_COUNT}問中${score}問正解しました！\n` +
+    `${getSiteUrl()}\n` +
+    "#公約四字熟語アイドル当て"
+  );
+}
+
+/**
+ * 指定したテキストをクリップボードへコピーする。
+ *
+ * @param {string} text - コピーするテキスト
+ * @returns {Promise<void>}
+ * @throws {Error} コピーに失敗した場合
+ */
+async function copyText(text) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return;
+    }
+  } catch (error) {
+    console.warn("Clipboard APIでのコピーに失敗したため、フォールバックを使用します:", error);
+  }
+
+  const textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.setAttribute("readonly", "");
+  textarea.style.position = "fixed";
+  textarea.style.opacity = "0";
+  document.body.appendChild(textarea);
+  textarea.select();
+
+  let copied = false;
+
+  try {
+    copied = document.execCommand("copy");
+  } finally {
+    textarea.remove();
+  }
+
+  if (!copied) {
+    throw new Error("クリップボードへのコピーに失敗しました。");
+  }
+}
+
+/**
+ * 結果投稿文をクリップボードへコピーする。
+ *
+ * @param {MouseEvent} event - クリックイベント
+ * @returns {Promise<void>}
+ */
+async function copyResultPost(event) {
+  event.preventDefault();
+
+  const originalText = "結果投稿文をコピー";
+
+  try {
+    await copyText(resultPostText);
+    elements.copyResultButton.textContent = "コピーしました！";
+  } catch (error) {
+    console.error(error);
+    elements.copyResultButton.textContent = "コピーできませんでした";
+  }
+
+  window.setTimeout(() => {
+    elements.copyResultButton.textContent = originalText;
+  }, 2000);
 }
 
 /**
@@ -740,6 +821,7 @@ function renderReview() {
 function retryQuiz() {
   resetQuizState();
   currentMode = null;
+  resultPostText = "";
   elements.siteTitle.textContent = "公約四字熟語アイドル当て";
   showView("start");
 
@@ -766,6 +848,7 @@ function initializeEvents() {
   );
 
   elements.nextButton.addEventListener("click", goToNextQuestion);
+  elements.copyResultButton.addEventListener("click", copyResultPost);
   elements.retryButton.addEventListener("click", retryQuiz);
 }
 
